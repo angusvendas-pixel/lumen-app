@@ -108,3 +108,47 @@ model StockMaterial {
   @@index([remainingMeters])
   @@map("stock_materials")
 }
+
+// Stock Acabamento - Rolos
+model StockFinishRoll {
+  id            String      @id @default(cuid())
+  material      String      // Nome do material (ex: PVC, Laminação, Verniz)
+  widthCm       Float       @default(0) @map("width_cm")         // Medida em centímetros
+  lengthMeters  Float       @default(0) @map("length_meters")    // Comprimento em metros
+  quantity      Int         @default(0)                           // Quantidade de rolos
+  unit          String      @default("ROLOS")                     // Unidade fixa: ROLOS
+  costPerRoll   Float?      @map("cost_per_roll")                // Custo por rolo (opcional)
+  supplier      String?     // Fornecedor
+  location      String?     // Localização no armazém
+  minStock      Int         @default(5) @map("min_stock")        // Alerta de stock mínimo
+  notes         String?     // Observações
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  @@index([material])
+  @@index([isActive])
+  @@map("stock_finish_rolls")
+}
+
+// Stock Acabamento - Placas
+model StockFinishPlate {
+  id            String      @id @default(cuid())
+  material      String      // Nome do material (ex: PVC, ACM, MDF, Acrílico)
+  widthCm       Float       @default(0) @map("width_cm")         // Medida em centímetros (largura)
+  heightCm      Float       @default(0) @map("height_cm")        // Medida em centímetros (altura)
+  quantity      Int         @default(0)                           // Nº de placas
+  unit          String      @default("PLACAS")                    // Unidade fixa: PLACAS
+  costPerPlate  Float?      @map("cost_per_plate")               // Custo por placa (opcional)
+  supplier      String?     // Fornecedor
+  location      String?     // Localização no armazém
+  minStock      Int         @default(5) @map("min_stock")        // Alerta de stock mínimo
+  notes         String?     // Observações
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  @@index([material])
+  @@index([isActive])
+  @@map("stock_finish_plates")
+}

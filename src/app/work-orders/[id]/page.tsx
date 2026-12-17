@@ -365,52 +365,6 @@ export default function WorkOrderDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Rolls */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Rolos ({workOrder.rolls.length})</CardTitle>
-          <Button size="sm" variant="outline"><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
-        </CardHeader>
-        <CardContent>
-          {workOrder.rolls.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-8">Nenhum rolo adicionado</p>
-          ) : (
-            <div className="space-y-3">
-              {workOrder.rolls.map((roll) => (
-                <div key={roll.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-lg border bg-gray-50 dark:bg-gray-800">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-medium">{roll.rollNumber}</span>
-                      <Badge variant={roll.status === 'ACTIVE' ? 'success' : roll.status === 'FINISHED' ? 'secondary' : 'outline'}>
-                        {roll.status === 'ACTIVE' ? 'Ativo' : roll.status === 'FINISHED' ? 'Finalizado' : 'Arquivado'}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-gray-600 dark:text-gray-400 flex-wrap">
-                      <span>Inicial: <span className="font-medium">{roll.initialMeters.toFixed(2)}</span></span>
-                      <span>Atual: <span className="font-medium">{roll.currentMeters.toFixed(2)}</span></span>
-                      <span>Usado: <span className="font-medium text-yellow-600">{(roll.initialMeters - roll.currentMeters).toFixed(2)}</span></span>
-                    </div>
-                    {roll.location && (
-                      <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Local: {roll.location}</p>
-                    )}
-                    <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full mt-2 overflow-hidden" style={{ width: '100%' }}>
-                      <div
-                        className="h-full bg-blue-600 rounded-full transition-all"
-                        style={{ width: `${roll.initialMeters > 0 ? ((roll.initialMeters - roll.currentMeters) / roll.initialMeters) * 100 : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm"><Eye className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="sm"><Edit className="h-4 w-4" /></Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
       {/* Edit Dialog */}
       <Dialog open={editMode} onOpenChange={setEditMode}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
