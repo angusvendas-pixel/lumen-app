@@ -1,5 +1,6 @@
 {
-  "projectId": "prj_1rCYORc5cgR5a2mDf6SNwb4ZTSD9",
-  "orgId": "team_c6rVfESXumMdggSgh9giKKNU",
-  "projectName": "lumen-app"
+  "buildCommand": "npm run build",
+  "devCommand": "npm run dev",
+  "installCommand": "npm install",
+  "framework": "nextjs"
 }
