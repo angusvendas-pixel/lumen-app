@@ -8,22 +8,27 @@ const globalForPrisma = globalThis as unknown as {
 const libsqlUrl = process.env.TURSO_DATABASE_URL
 const authToken = process.env.TURSO_AUTH_TOKEN
 
-let prisma: PrismaClient
+let prismaPromise: Promise<PrismaClient>
 
 if (libsqlUrl) {
   // Turso (libSQL) connection for production
-  const adapter = new PrismaLibSql({
+  const adapterFactory = new PrismaLibSql({
     url: libsqlUrl,
     authToken: authToken,
   })
-  prisma = new PrismaClient({ adapter })
+  // PrismaLibSql is a factory, need to get the driver adapter
+  prismaPromise = adapterFactory.connect().then(adapter => new PrismaClient({ adapter }))
 } else {
   // Local SQLite for development
-  prisma = globalForPrisma.prisma ?? new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
-  })
+  prismaPromise = Promise.resolve(
+    globalForPrisma.prisma ?? new PrismaClient({
+      log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+    })
+  )
 }
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+if (process.env.NODE_ENV !== 'production') {
+  prismaPromise.then(p => { globalForPrisma.prisma = p })
+}
 
-export { prisma }
+export const prisma = await prismaPromise
