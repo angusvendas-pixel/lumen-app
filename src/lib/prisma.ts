@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client'
-import { PrismaLibSQL } from '@prisma/adapter-libsql'
+import { PrismaLibSql } from '@prisma/adapter-libsql'
 import { createClient } from '@libsql/client'
 
 const globalForPrisma = globalThis as unknown as {
@@ -17,7 +17,7 @@ if (libsqlUrl) {
     url: libsqlUrl,
     authToken: authToken,
   })
-  const adapter = new PrismaLibSQL(libsql)
+  const adapter = new PrismaLibSql(libsql)
   prisma = new PrismaClient({ adapter })
 } else {
   // Local SQLite for development
