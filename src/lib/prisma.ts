@@ -5,32 +5,48 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
 }
 
-const libsqlUrl = process.env.TURSO_DATABASE_URL
-const authToken = process.env.TURSO_AUTH_TOKEN
+function createPrismaClient(): PrismaClient {
+  const libsqlUrl = process.env.TURSO_DATABASE_URL
+  const authToken = process.env.TURSO_AUTH_TOKEN
 
-let prismaPromise: Promise<PrismaClient>
-
-if (libsqlUrl) {
-  // Turso (libSQL) connection for production
-  const adapterFactory = new PrismaLibSql({
-    url: libsqlUrl,
-    authToken: authToken,
-  })
-  // PrismaLibSql is a factory, need to get the driver adapter
-  prismaPromise = adapterFactory.connect().then(adapter => new PrismaClient({
-    adapter: adapter as any
-  }))
-} else {
-  // Local SQLite for development
-  prismaPromise = Promise.resolve(
-    globalForPrisma.prisma ?? new PrismaClient({
-      log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+  if (libsqlUrl && authToken) {
+    // Turso (libSQL) connection for production
+    const adapterFactory = new PrismaLibSql({
+      url: libsqlUrl,
+      authToken: authToken,
     })
-  )
+    return new PrismaClient({
+      adapter: adapterFactory.connect() as any,
+    })
+  }
+
+  // Local SQLite for development
+  if (process.env.NODE_ENV !== 'production') {
+    if (!globalForPrisma.prisma) {
+      globalForPrisma.prisma = new PrismaClient({
+        log: ['query', 'error', 'warn'],
+      })
+    }
+    return globalForPrisma.prisma
+  }
+
+  return new PrismaClient({
+    log: ['error'],
+  })
 }
 
-if (process.env.NODE_ENV !== 'production') {
-  prismaPromise.then(p => { globalForPrisma.prisma = p })
-}
+// Lazy singleton - only creates when first accessed
+let prismaInstance: PrismaClient | null = null
 
-export const prisma = await prismaPromise
+export const prisma = new Proxy({} as PrismaClient, {
+  get(target, prop, receiver) {
+    if (!prismaInstance) {
+      prismaInstance = createPrismaClient()
+    }
+    const targetProp = prismaInstance[prop as keyof PrismaClient]
+    if (typeof targetProp === 'function') {
+      return targetProp.bind(prismaInstance)
+    }
+    return targetProp
+  },
+})
