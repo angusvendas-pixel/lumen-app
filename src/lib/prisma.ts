@@ -17,7 +17,9 @@ if (libsqlUrl) {
     authToken: authToken,
   })
   // PrismaLibSql is a factory, need to get the driver adapter
-  prismaPromise = adapterFactory.connect().then(adapter => new PrismaClient({ adapter }))
+  prismaPromise = adapterFactory.connect().then(adapter => new PrismaClient({
+    adapter: adapter as any
+  }))
 } else {
   // Local SQLite for development
   prismaPromise = Promise.resolve(
