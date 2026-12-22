@@ -1,6 +1,5 @@
 import { PrismaClient } from '@prisma/client'
-import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { createClient } from '@libsql/client'
+import { PrismaLibSQL } from '@prisma/adapter-libsql'
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
@@ -13,11 +12,10 @@ let prisma: PrismaClient
 
 if (libsqlUrl) {
   // Turso (libSQL) connection for production
-  const libsql = createClient({
+  const adapter = new PrismaLibSQL({
     url: libsqlUrl,
     authToken: authToken,
   })
-  const adapter = new PrismaLibSql(libsql)
   prisma = new PrismaClient({ adapter })
 } else {
   // Local SQLite for development
