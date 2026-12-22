@@ -10,12 +10,16 @@ import {
   Settings,
   BarChart3,
   Warehouse,
+  Scroll,
+  Square,
 } from 'lucide-react'
 
 const navigation = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'Ordens de Trabalho', href: '/work-orders', icon: FileText },
   { name: 'Materiais & Stock', href: '/materials', icon: Package },
+  { name: 'Stock Acabamento - Rolos', href: '/stock-finish-rolls', icon: Scroll },
+  { name: 'Stock Acabamento - Placas', href: '/stock-finish-plates', icon: Square },
   { name: 'Estatísticas', href: '/dashboard/stats', icon: BarChart3 },
   { name: 'Configurações', href: '/settings', icon: Settings },
 ]

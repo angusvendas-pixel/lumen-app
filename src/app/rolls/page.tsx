@@ -118,7 +118,9 @@ export default function RollsPage() {
             {pagination.total} rolos cadastrados
           </p>
         </div>
-        <Button><Plus className="h-4 w-4 mr-2" /> Novo Rolo</Button>
+        <Link href="/rolls/new">
+          <Button><Plus className="h-4 w-4 mr-2" /> Novo Rolo</Button>
+        </Link>
       </div>
 
       {/* Filters */}

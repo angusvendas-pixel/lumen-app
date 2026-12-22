@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { materialUpdateSchema } from '@/lib/validations'
-import { calculateRemainingMeters, calculateTotalMeters } from '@/lib/utils'
+import { calculateRemainingMeters } from '@/lib/utils'
 
 export async function GET(
   request: NextRequest,
@@ -47,27 +47,27 @@ export async function PUT(
     const body = await request.json()
     const validated = materialUpdateSchema.parse(body)
 
-    // Calculate total meters if width/length changed
-    let totalMeters = validated.totalMeters
-    if (validated.widthMeters !== undefined || validated.lengthMeters !== undefined) {
-      const current = await prisma.material.findUnique({ where: { id } })
-      if (current) {
-        const width = validated.widthMeters ?? current.widthMeters
-        const length = validated.lengthMeters ?? current.lengthMeters
-        totalMeters = calculateTotalMeters(width, length)
-      }
+    // Fetch current for validation
+    const currentMaterial = await prisma.material.findUnique({ where: { id } })
+    if (!currentMaterial) {
+      return NextResponse.json(
+        { error: 'Material não encontrado' },
+        { status: 404 }
+      )
     }
 
-    const currentMaterial = await prisma.material.findUnique({ where: { id } })
-    const usedMeters = validated.usedMeters ?? currentMaterial?.usedMeters ?? 0
-    const finalTotalMeters = totalMeters ?? currentMaterial?.totalMeters ?? 0
+    // All fields are independent - use exactly what user provides
+    // remainingMeters is calculated from totalMeters - usedMeters
+    const totalMeters = validated.totalMeters ?? currentMaterial.totalMeters
+    const usedMeters = validated.usedMeters ?? currentMaterial.usedMeters
 
     const material = await prisma.material.update({
       where: { id },
       data: {
         ...validated,
-        totalMeters: finalTotalMeters,
-        remainingMeters: calculateRemainingMeters(finalTotalMeters, usedMeters),
+        totalMeters,
+        usedMeters,
+        remainingMeters: calculateRemainingMeters(totalMeters, usedMeters),
       },
       include: {
         workOrder: { select: { workOrderNumber: true, client: true } },

@@ -23,13 +23,13 @@ import {
 interface WorkOrder {
   id: string
   workOrderNumber: string
-  machine: string
+  machines: string[]
   client: string
   dueDate: string
   description: string
   priority: string
   finishType: string | null
-  finishes: string | null
+  finishes: string[]
   formats: string | null
   notes: string | null
   status: string
@@ -231,8 +231,8 @@ export default function WorkOrdersPage() {
                       <TableHead className="cursor-pointer" onClick={() => handleSort('client')}>
                         <div className="flex items-center gap-1">Cliente <SortIcon column="client" /></div>
                       </TableHead>
-                      <TableHead className="cursor-pointer" onClick={() => handleSort('machine')}>
-                        <div className="flex items-center gap-1">Máquina <SortIcon column="machine" /></div>
+                      <TableHead className="cursor-pointer" onClick={() => handleSort('machines')}>
+                        <div className="flex items-center gap-1">Máquinas <SortIcon column="machines" /></div>
                       </TableHead>
                       <TableHead className="cursor-pointer" onClick={() => handleSort('dueDate')}>
                         <div className="flex items-center gap-1">Entrega <SortIcon column="dueDate" /></div>
@@ -255,7 +255,13 @@ export default function WorkOrdersPage() {
                         </TableCell>
                         <TableCell className="max-w-[200px] truncate">{order.client}</TableCell>
                         <TableCell>
-                          <Badge variant="outline" className="text-xs">{getMachineLabel(order.machine)}</Badge>
+                          <div className="flex flex-wrap gap-1">
+                            {(order.machines && order.machines.length > 0 ? order.machines : []).map((machine, index) => (
+                              <Badge key={index} variant="outline" className="text-xs">
+                                {getMachineLabel(machine)}
+                              </Badge>
+                            ))}
+                          </div>
                         </TableCell>
                         <TableCell>
                           <span className={new Date(order.dueDate) < new Date() && order.status !== 'DONE' ? 'text-red-600 font-medium' : ''}>

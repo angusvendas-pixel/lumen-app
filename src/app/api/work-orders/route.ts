@@ -4,6 +4,21 @@ import { workOrderCreateSchema, workOrderQuerySchema } from '@/lib/validations'
 import { parseMachine, parsePriority, parseStatus, parseDate } from '@/lib/utils'
 import { Prisma } from '@prisma/client'
 
+// Helper to convert arrays to JSON strings for storage
+function toJsonString(arr: string[]): string {
+  return JSON.stringify(arr.filter(Boolean))
+}
+
+// Helper to parse JSON string to array
+function fromJsonString(str: string): string[] {
+  try {
+    const parsed = JSON.parse(str)
+    return Array.isArray(parsed) ? parsed : str.split(',').map(s => s.trim()).filter(Boolean)
+  } catch {
+    return str.split(',').map(s => s.trim()).filter(Boolean)
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
@@ -22,7 +37,8 @@ export async function GET(request: NextRequest) {
 
     if (query.status) where.status = query.status
     if (query.priority) where.priority = query.priority
-    if (query.machine) where.machine = query.machine
+    // Search in machines JSON array
+    if (query.machine) where.machines = { contains: query.machine }
     if (query.client) where.client = { contains: query.client.toLowerCase() }
 
     if (query.dateFrom || query.dateTo) {
@@ -45,8 +61,15 @@ export async function GET(request: NextRequest) {
       prisma.workOrder.count({ where }),
     ])
 
+    // Parse JSON arrays for response
+    const workOrdersWithArrays = workOrders.map(wo => ({
+      ...wo,
+      machines: fromJsonString(wo.machines),
+      finishes: fromJsonString(wo.finishes),
+    }))
+
     return NextResponse.json({
-      data: workOrders,
+      data: workOrdersWithArrays,
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -86,15 +109,23 @@ export async function POST(request: NextRequest) {
     const workOrder = await prisma.workOrder.create({
       data: {
         ...workOrderData,
+        machines: toJsonString(validated.machines),
+        finishes: toJsonString(validated.finishes),
         dueDate: new Date(validated.dueDate),
         materials: materials?.length ? {
           create: materials.map((m) => ({
-            ...m,
-            totalMeters: m.totalMeters || calculateTotalMeters(m.widthMeters, m.lengthMeters),
-            remainingMeters: calculateRemainingMeters(
-              m.totalMeters || calculateTotalMeters(m.widthMeters, m.lengthMeters),
-              m.usedMeters
-            ),
+            name: m.name,
+            type: m.type,
+            widthMeters: m.widthMeters || 0,
+            lengthMeters: m.lengthMeters || 0,
+            totalMeters: m.totalMeters || 0,
+            usedMeters: m.usedMeters || 0,
+            remainingMeters: Math.max(0, (m.totalMeters || 0) - (m.usedMeters || 0)),
+            unit: m.unit || 'METERS',
+            costPerMeter: m.costPerMeter ?? null,
+            supplier: m.supplier ?? null,
+            format: m.format ?? null,
+            finish: m.finish ?? null,
           })),
         } : undefined,
       },
@@ -127,7 +158,11 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    return NextResponse.json(workOrder, { status: 201 })
+    return NextResponse.json({
+      ...completeWorkOrder,
+      machines: fromJsonString(completeWorkOrder!.machines),
+      finishes: fromJsonString(completeWorkOrder!.finishes),
+    }, { status: 201 })
   } catch (error) {
     console.error('POST /api/work-orders error:', error)
     if (error instanceof Error && error.name === 'ZodError') {
@@ -141,12 +176,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
-}
-
-function calculateTotalMeters(width: number, length: number): number {
-  return width * length
-}
-
-function calculateRemainingMeters(total: number, used: number): number {
-  return Math.max(0, total - used)
 }

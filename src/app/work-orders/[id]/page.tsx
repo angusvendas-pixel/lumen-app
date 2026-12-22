@@ -29,17 +29,20 @@ import {
   Loader2,
   Plus,
   Eye,
+  Search,
 } from 'lucide-react'
+
+const machineEnum = z.enum(['P20000', 'MACHINE_9900', 'MACHINE_80600', 'SUMMA', 'IECHO', 'OTHER'])
 
 const workOrderSchema = z.object({
   workOrderNumber: z.string().min(1, 'Número da ficha é obrigatório'),
-  machine: z.enum(['P20000', 'MACHINE_9900', 'MACHINE_80600', 'SUMMA', 'IECHO', 'OTHER']),
+  machines: z.array(machineEnum).min(1, 'Pelo menos uma máquina é obrigatória'),
   client: z.string().min(1, 'Cliente é obrigatório'),
   dueDate: z.string().min(1, 'Data é obrigatória'),
   description: z.string().min(1, 'Descrição é obrigatória'),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH']),
   finishType: z.string().optional(),
-  finishes: z.string().optional(),
+  finishes: z.array(z.string()),
   formats: z.string().optional(),
   notes: z.string().optional(),
   status: z.enum(['PENDING', 'IN_PROGRESS', 'DONE', 'CANCELLED']),
@@ -50,13 +53,13 @@ type WorkOrderForm = z.infer<typeof workOrderSchema>
 interface WorkOrder {
   id: string
   workOrderNumber: string
-  machine: string
+  machines: string[]
   client: string
   dueDate: string
   description: string
   priority: string
   finishType: string | null
-  finishes: string | null
+  finishes: string[]
   formats: string | null
   notes: string | null
   status: string
@@ -78,6 +81,9 @@ interface Material {
   unit: string
   costPerMeter: number | null
   supplier: string | null
+  // Novos campos por linha: formato e acabamento
+  format: string | null
+  finish: string | null
   rollId: string | null
   roll: Roll | null
 }
@@ -92,6 +98,33 @@ interface Roll {
   notes: string | null
 }
 
+// For adding materials from stock
+interface StockMaterial {
+  id: string
+  name: string
+  type: string
+  widthMeters: number
+  lengthMeters: number
+  totalMeters: number
+  usedMeters: number
+  remainingMeters: number
+  unit: string
+  costPerMeter: number | null
+  supplier: string | null
+  format: string | null
+  finish: string | null
+  finishes: string | null
+  usagePercentage: number
+}
+
+const addMaterialSchema = z.object({
+  stockMaterialId: z.string().min(1, 'Selecione um material do stock'),
+  usedMeters: z.number().min(0, 'Metros utilizados não pode ser negativo'),
+}).refine((data) => data.usedMeters <= 1000000, {
+  message: 'Valor inválido',
+  path: ['usedMeters'],
+})
+
 export default function WorkOrderDetailPage() {
   const params = useParams()
   const router = useRouter()
@@ -103,21 +136,89 @@ export default function WorkOrderDetailPage() {
   const [editMode, setEditMode] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
 
+  // Add material dialog state
+  const [addMaterialOpen, setAddMaterialOpen] = useState(false)
+  const [stockMaterials, setStockMaterials] = useState<StockMaterial[]>([])
+  const [stockLoading, setStockLoading] = useState(false)
+
+  // Add material form
+  const addMaterialForm = useForm<z.infer<typeof addMaterialSchema>>({
+    resolver: zodResolver(addMaterialSchema),
+    defaultValues: {
+      stockMaterialId: '',
+      usedMeters: 0,
+    },
+  })
+
+  // Fetch stock materials when opening add dialog
+  const fetchStockMaterials = async () => {
+    setStockLoading(true)
+    try {
+      const res = await fetch('/api/stock/select?isActive=true')
+      if (!res.ok) throw new Error('Erro ao buscar stock')
+      const data = await res.json()
+      setStockMaterials(data.data || [])
+    } catch (err) {
+      console.error('Failed to fetch stock materials:', err)
+    } finally {
+      setStockLoading(false)
+    }
+  }
+
+  const handleAddMaterial = async (data: z.infer<typeof addMaterialSchema>) => {
+    try {
+      const selectedStock = stockMaterials.find(s => s.id === data.stockMaterialId)
+      if (!selectedStock) throw new Error('Material não encontrado')
+
+      const res = await fetch(`/api/work-orders/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          materials: [{
+            name: selectedStock.name,
+            type: selectedStock.type,
+            widthMeters: selectedStock.widthMeters,
+            lengthMeters: selectedStock.lengthMeters,
+            totalMeters: selectedStock.totalMeters,
+            usedMeters: data.usedMeters,
+            unit: selectedStock.unit,
+            costPerMeter: selectedStock.costPerMeter ?? undefined,
+            supplier: selectedStock.supplier ?? undefined,
+            format: selectedStock.format ?? null,
+            finish: selectedStock.finish ?? null,
+          }]
+        }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error || 'Erro ao adicionar material')
+      }
+
+      router.refresh()
+      setAddMaterialOpen(false)
+      addMaterialForm.reset({ stockMaterialId: '', usedMeters: 0 })
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Erro ao adicionar material')
+    }
+  }
+
   const form = useForm<WorkOrderForm>({
     resolver: zodResolver(workOrderSchema),
     defaultValues: {
       workOrderNumber: '',
-      machine: 'P20000',
+      machines: ['P20000'],
       client: '',
       dueDate: '',
       description: '',
       priority: 'MEDIUM',
       finishType: '',
-      finishes: '',
+      finishes: [],
       formats: '',
       notes: '',
       status: 'PENDING',
     },
+    mode: 'onChange',
   })
 
   useEffect(() => {
@@ -129,13 +230,13 @@ export default function WorkOrderDetailPage() {
         setWorkOrder(data)
         form.reset({
           workOrderNumber: data.workOrderNumber,
-          machine: data.machine,
+          machines: data.machines && data.machines.length > 0 ? data.machines : ['P20000'],
           client: data.client,
           dueDate: data.dueDate.split('T')[0],
           description: data.description,
           priority: data.priority,
           finishType: data.finishType || '',
-          finishes: data.finishes || '',
+          finishes: data.finishes && data.finishes.length > 0 ? data.finishes : [],
           formats: data.formats || '',
           notes: data.notes || '',
           status: data.status,
@@ -245,6 +346,16 @@ export default function WorkOrderDetailPage() {
             {isOverdue && <Badge variant="destructive">EM ATRASO</Badge>}
           </div>
           <p className="text-gray-600 dark:text-gray-400 mt-2">{workOrder.client}</p>
+          {/* Machines badges */}
+          {workOrder.machines && workOrder.machines.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {workOrder.machines.map((machine, index) => (
+                <Badge key={index} variant="secondary" className="text-xs">
+                  {getMachineLabel(machine)}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setEditMode(true)}>
@@ -263,8 +374,14 @@ export default function WorkOrderDetailPage() {
           <CardContent className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-sm font-medium text-gray-600 dark:text-gray-400">Máquina</label>
-                <p className="mt-1 font-medium">{getMachineLabel(workOrder.machine)}</p>
+                <label className="text-sm font-medium text-gray-600 dark:text-gray-400">Máquinas</label>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {(workOrder.machines && workOrder.machines.length > 0 ? workOrder.machines : []).map((machine, index) => (
+                    <Badge key={index} variant="secondary" className="text-xs">
+                      {getMachineLabel(machine)}
+                    </Badge>
+                  ))}
+                </div>
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-600 dark:text-gray-400">Data de Entrega</label>
@@ -276,7 +393,13 @@ export default function WorkOrderDetailPage() {
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-600 dark:text-gray-400">Acabamentos</label>
-                <p className="mt-1">{workOrder.finishes || '-'}</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {(workOrder.finishes && workOrder.finishes.length > 0 ? workOrder.finishes : [workOrder.finishType]).filter(Boolean).map((finish, index) => (
+                    <Badge key={index} variant="outline" className="text-xs">
+                      {finish}
+                    </Badge>
+                  ))}
+                </div>
               </div>
               <div className="sm:col-span-2">
                 <label className="text-sm font-medium text-gray-600 dark:text-gray-400">Formatos</label>
@@ -324,39 +447,50 @@ export default function WorkOrderDetailPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Materiais ({workOrder.materials.length})</CardTitle>
-          <Button size="sm" variant="outline"><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
+          <Button size="sm" variant="outline" onClick={() => { fetchStockMaterials(); setAddMaterialOpen(true); }}>
+            <Plus className="h-4 w-4 mr-1" /> Adicionar do Stock
+          </Button>
         </CardHeader>
         <CardContent>
           {workOrder.materials.length === 0 ? (
             <p className="text-gray-500 dark:text-gray-400 text-center py-8">Nenhum material adicionado</p>
           ) : (
             <div className="space-y-3">
+              {/* Grid Header */}
+              <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-3 px-3 py-2 border-b font-medium text-sm text-gray-600 dark:text-gray-400">
+                <span>Papel / Material</span>
+                <span>Formato</span>
+                <span>Acabamento</span>
+                <span>Total / Usado / Restante</span>
+                <span>Custo/m</span>
+                <span></span>
+              </div>
+              {/* Material Rows */}
               {workOrder.materials.map((material) => (
-                <div key={material.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-lg border bg-gray-50 dark:bg-gray-800">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium">{material.name}</span>
-                      <Badge variant="outline" className="text-xs">{material.type}</Badge>
-                      <Badge variant="secondary" className="text-xs">m</Badge>
-                    </div>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-gray-600 dark:text-gray-400 flex-wrap">
-                      <span>Total: <span className="font-medium">{material.totalMeters.toFixed(2)}</span></span>
-                      <span>Usado: <span className="font-medium text-yellow-600">{material.usedMeters.toFixed(2)}</span></span>
-                      <span>Restante: <span className="font-medium text-green-600">{material.remainingMeters.toFixed(2)}</span></span>
-                      {material.costPerMeter && (
-                        <span>Custo/m: <span className="font-medium">€{material.costPerMeter.toFixed(2)}</span></span>
-                      )}
-                    </div>
-                    <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full mt-2 overflow-hidden" style={{ width: '100%' }}>
-                      <div
-                        className="h-full bg-primary rounded-full transition-all"
-                        style={{ width: `${material.totalMeters > 0 ? (material.usedMeters / material.totalMeters) * 100 : 0}%` }}
-                      />
-                    </div>
+                <div key={material.id} className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-3 items-center p-3 rounded-lg border bg-gray-50 dark:bg-gray-800">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-medium truncate">{material.name}</span>
+                    <Badge variant="outline" className="text-xs">{material.type}</Badge>
                   </div>
+                  <span className="text-sm text-gray-700 dark:text-gray-300">
+                    {material.format ? material.format : `${(material.widthMeters * 100).toFixed(0)}x${(material.lengthMeters * 100).toFixed(0)}`}
+                  </span>
+                  <span className="text-sm text-gray-700 dark:text-gray-300">
+                    {material.finish || '-'}
+                  </span>
+                  <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
+                    <span>Total: <span className="font-medium">{material.totalMeters.toFixed(2)}</span></span>
+                    <span>Usado: <span className="font-medium text-yellow-600">{material.usedMeters.toFixed(2)}</span></span>
+                    <span>Restante: <span className="font-medium text-green-600">{material.remainingMeters.toFixed(2)}</span></span>
+                  </div>
+                  {material.costPerMeter ? (
+                    <span className="text-sm font-medium text-gray-900 dark:text-white">€{material.costPerMeter.toFixed(2)}</span>
+                  ) : (
+                    <span className="text-sm text-gray-400">-</span>
+                  )}
                   <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm"><Eye className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="sm"><Edit className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="sm" onClick={() => router.push(`/materials/${material.id}/edit`)}><Eye className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="sm" onClick={() => router.push(`/materials/${material.id}/edit`)}><Edit className="h-4 w-4" /></Button>
                   </div>
                 </div>
               ))}
@@ -364,6 +498,51 @@ export default function WorkOrderDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Add Material Dialog */}
+      <Dialog open={addMaterialOpen} onOpenChange={setAddMaterialOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Adicionar Material do Stock</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={addMaterialForm.handleSubmit(handleAddMaterial)} className="space-y-4 p-4">
+            <div>
+              <Select
+                label="Material do Stock"
+                {...addMaterialForm.register('stockMaterialId')}
+                options={stockMaterials.map(m => ({
+                  value: m.id,
+                  label: `${m.name} (${m.type}) - ${m.remainingMeters.toFixed(2)}m disponíveis`
+                }))}
+                placeholder={stockLoading ? 'A carregar...' : 'Selecione um material'}
+                disabled={stockLoading || stockMaterials.length === 0}
+              />
+              {stockLoading && <p className="text-sm text-gray-500 mt-1">A carregar materiais do stock...</p>}
+              {stockMaterials.length === 0 && !stockLoading && (
+                <p className="text-sm text-yellow-600 mt-1">Nenhum material ativo no stock. <a href="/stock/new" className="underline">Criar novo</a></p>
+              )}
+            </div>
+            <div>
+              <Input
+                label="Metros a Usar nesta Ordem (m)"
+                type="number"
+                step="0.01"
+                min="0"
+                {...addMaterialForm.register('usedMeters', { valueAsNumber: true })}
+                placeholder="Ex: 10"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAddMaterialOpen(false)}>
+                <X className="h-4 w-4 mr-2" /> Cancelar
+              </Button>
+              <Button type="submit" disabled={stockLoading || stockMaterials.length === 0}>
+                <Save className="h-4 w-4 mr-2" /> Adicionar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Dialog */}
       <Dialog open={editMode} onOpenChange={setEditMode}>
@@ -374,18 +553,35 @@ export default function WorkOrderDetailPage() {
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 p-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Input label="Nº Ficha" {...form.register('workOrderNumber')} disabled />
-              <Select
-                label="Máquina"
-                {...form.register('machine')}
-                options={[
-                  { value: 'P20000', label: 'P20000' },
-                  { value: 'MACHINE_9900', label: '9900' },
-                  { value: 'MACHINE_80600', label: '80600' },
-                  { value: 'SUMMA', label: 'SUMMA' },
-                  { value: 'IECHO', label: 'IECHO' },
-                  { value: 'OTHER', label: 'Outro' },
-                ]}
-              />
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Máquinas</label>
+                <div className="flex flex-wrap gap-2">
+                  {form.watch('machines').map((machine, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <Select
+                        {...form.register(`machines.${index}`)}
+                        options={[
+                          { value: 'P20000', label: 'P20000' },
+                          { value: 'MACHINE_9900', label: '9900' },
+                          { value: 'MACHINE_80600', label: '80600' },
+                          { value: 'SUMMA', label: 'SUMMA' },
+                          { value: 'IECHO', label: 'IECHO' },
+                          { value: 'OTHER', label: 'Outro' },
+                        ]}
+                        className="w-40"
+                      />
+                      {form.watch('machines').length > 1 && (
+                        <Button type="button" variant="ghost" size="icon" onClick={() => form.setValue('machines', form.watch('machines').filter((_, i) => i !== index))}>
+                          <X className="h-4 w-4 text-red-500" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  <Button type="button" variant="outline" size="sm" onClick={() => form.setValue('machines', [...form.watch('machines'), 'P20000'])}>
+                    <Plus className="h-4 w-4 mr-1" /> Adicionar
+                  </Button>
+                </div>
+              </div>
               <Input label="Cliente" {...form.register('client')} />
               <Input label="Data Entrega" type="date" {...form.register('dueDate')} />
               <Select
@@ -411,7 +607,28 @@ export default function WorkOrderDetailPage() {
             <Textarea label="Descrição" {...form.register('description')} rows={3} />
             <div className="grid gap-4 sm:grid-cols-2">
               <Input label="Acabamento" {...form.register('finishType')} />
-              <Input label="Acabamentos" {...form.register('finishes')} />
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Acabamentos</label>
+                <div className="flex flex-wrap gap-2">
+                  {form.watch('finishes').map((finish, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <Input
+                        {...form.register(`finishes.${index}`)}
+                        placeholder="Ex: Laminação, Corte"
+                        className="w-64"
+                      />
+                      {form.watch('finishes').length > 1 && (
+                        <Button type="button" variant="ghost" size="icon" onClick={() => form.setValue('finishes', form.watch('finishes').filter((_, i) => i !== index))}>
+                          <X className="h-4 w-4 text-red-500" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  <Button type="button" variant="outline" size="sm" onClick={() => form.setValue('finishes', [...form.watch('finishes'), ''])}>
+                    <Plus className="h-4 w-4 mr-1" /> Adicionar
+                  </Button>
+                </div>
+              </div>
             </div>
             <Input label="Formatos" {...form.register('formats')} />
             <Textarea label="Observações" {...form.register('notes')} rows={2} />

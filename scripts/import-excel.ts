@@ -223,7 +223,7 @@ async function importExcel() {
         const dueDate = parseDate(cleanString(row['Data Para Conclusão']) || '') || new Date('2026-12-31')
         const description = cleanString(row['Descrição']) || 'Sem descrição'
         const finishType = cleanString(row['Acabamento'])
-        const finishes = cleanString(row['Acabamentos'])
+        const finishes = cleanString(row['Acabamentos']) ? [cleanString(row['Acabamentos'])!] : []
         const formats = cleanString(row['Formatos'])
         const notes = cleanString(row['Observações2'])
 
@@ -237,13 +237,13 @@ async function importExcel() {
         const workOrder = await prisma.workOrder.create({
           data: {
             workOrderNumber,
-            machine,
+            machines: JSON.stringify([machine]),
             client,
             dueDate,
             description,
             priority,
             finishType,
-            finishes,
+            finishes: JSON.stringify(finishes),
             formats,
             notes,
             status,

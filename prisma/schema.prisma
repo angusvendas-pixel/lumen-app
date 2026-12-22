@@ -4,24 +4,25 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = env("TURSO_DATABASE_URL")
 }
 
 // Models
 model WorkOrder {
   id            String      @id @default(cuid())
   workOrderNumber String    @unique @map("work_order_number")
-  machine       String      // P20000, MACHINE_9900, MACHINE_80600, SUMMA, IECHO, OTHER
+  machines      String      @default("[]") // JSON array: ["P20000", "MACHINE_9900"]
   client        String
   dueDate       DateTime    @map("due_date")
   description   String
   priority      String      @default("MEDIUM") // LOW, MEDIUM, HIGH
   finishType    String?     @map("finish_type")
-  finishes      String?
+  finishes      String      @default("[]") // JSON array: ["Laminação", "Verniz UV"]
   formats       String?
   notes         String?
   status        String      @default("PENDING") // PENDING, IN_PROGRESS, DONE, CANCELLED
@@ -34,7 +35,6 @@ model WorkOrder {
   @@index([client])
   @@index([dueDate])
   @@index([status])
-  @@index([machine])
   @@map("work_orders")
 }
 
@@ -47,9 +47,12 @@ model Material {
   totalMeters   Float       @default(0) @map("total_meters")
   usedMeters    Float       @default(0) @map("used_meters")
   remainingMeters Float     @default(0) @map("remaining_meters")
-  unit          String      @default("METERS") // METERS
+  unit          String      @default("METERS") // METERS, SQUARE_METERS
   costPerMeter  Float?      @map("cost_per_meter")
   supplier      String?
+  // Novos campos por linha: formato e acabamento específicos deste material
+  format        String?     @map("format")       // Ex: "50x70", "60x90"
+  finish        String?     @map("finish")       // Ex: "Aparado", "PVC 5mm"
   workOrderId   String?     @map("work_order_id")
   workOrder     WorkOrder?  @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
   rolls         Roll[]

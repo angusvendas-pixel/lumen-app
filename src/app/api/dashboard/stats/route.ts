@@ -35,9 +35,9 @@ export async function GET() {
         by: ['priority'],
         _count: { priority: true },
       }),
-      prisma.workOrder.groupBy({
-        by: ['machine'],
-        _count: { machine: true },
+      // Group by machine - machines is now a JSON array string, so we fetch and process in JS
+      prisma.workOrder.findMany({
+        select: { machines: true },
       }),
       prisma.workOrder.groupBy({
         by: ['client'],
@@ -106,10 +106,25 @@ export async function GET() {
         priority: p.priority,
         count: p._count.priority,
       })),
-      byMachine: ordersByMachine.map((m: { machine: string; _count: { machine: number } }) => ({
-        machine: m.machine,
-        count: m._count.machine,
-      })),
+      byMachine: (() => {
+        const machineCounts: Record<string, number> = {}
+        ordersByMachine.forEach((o: { machines: string | null }) => {
+          if (o.machines) {
+            try {
+              const machines = JSON.parse(o.machines)
+              if (Array.isArray(machines)) {
+                machines.forEach((m: string) => {
+                  machineCounts[m] = (machineCounts[m] || 0) + 1
+                })
+              }
+            } catch {
+              // Fallback for old data format (single machine string)
+              machineCounts[o.machines] = (machineCounts[o.machines] || 0) + 1
+            }
+          }
+        })
+        return Object.entries(machineCounts).map(([machine, count]) => ({ machine, count }))
+      })(),
       topClients: ordersByClient.map((c: { client: string; _count: { client: number } }) => ({
         client: c.client,
         count: c._count.client,

@@ -1,7 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { workOrderUpdateSchema, workOrderStatusSchema } from '@/lib/validations'
-import { calculateRemainingMeters, calculateTotalMeters } from '@/lib/utils'
+import { calculateRemainingMeters } from '@/lib/utils'
+
+// Helper to convert arrays to JSON strings for storage
+function toJsonString(arr: string[]): string {
+  return JSON.stringify(arr.filter(Boolean))
+}
+
+// Helper to parse JSON string to array
+function fromJsonString(str: string): string[] {
+  try {
+    const parsed = JSON.parse(str)
+    return Array.isArray(parsed) ? parsed : str.split(',').map(s => s.trim()).filter(Boolean)
+  } catch {
+    return str.split(',').map(s => s.trim()).filter(Boolean)
+  }
+}
 
 export async function GET(
   request: NextRequest,
@@ -31,7 +46,11 @@ export async function GET(
       )
     }
 
-    return NextResponse.json(workOrder)
+    return NextResponse.json({
+      ...workOrder,
+      machines: fromJsonString(workOrder.machines),
+      finishes: fromJsonString(workOrder.finishes),
+    })
   } catch (error) {
     console.error('GET /api/work-orders/[id] error:', error)
     return NextResponse.json(
@@ -50,13 +69,15 @@ export async function PUT(
     const body = await request.json()
     const validated = workOrderUpdateSchema.parse(body)
 
-    const { materials, rolls, ...workOrderData } = validated
+    const { materials, rolls, machines, finishes, ...workOrderData } = validated
 
     // Update work order
     const workOrder = await prisma.workOrder.update({
       where: { id },
       data: {
         ...workOrderData,
+        machines: machines ? toJsonString(machines) : undefined,
+        finishes: finishes ? toJsonString(finishes) : undefined,
         dueDate: validated.dueDate ? new Date(validated.dueDate) : undefined,
       },
       include: {
@@ -65,35 +86,36 @@ export async function PUT(
       },
     })
 
-    // Handle materials updates
+    // Handle materials updates - all fields independent, no auto-calculation
     if (materials) {
       for (const material of materials) {
         if (material.id) {
           // Update existing
-          const totalMeters = material.totalMeters || calculateTotalMeters(
-            material.widthMeters || 0,
-            material.lengthMeters || 0
-          )
+          const currentMaterial = await prisma.material.findUnique({ where: { id: material.id } })
+          const totalMeters = material.totalMeters ?? currentMaterial?.totalMeters ?? 0
+          const usedMeters = material.usedMeters ?? currentMaterial?.usedMeters ?? 0
+
           await prisma.material.update({
             where: { id: material.id },
             data: {
               ...material,
               totalMeters,
-              remainingMeters: calculateRemainingMeters(totalMeters, material.usedMeters || 0),
+              usedMeters,
+              remainingMeters: calculateRemainingMeters(totalMeters, usedMeters),
             },
           })
         } else {
-          // Create new
-          const totalMeters = material.totalMeters || calculateTotalMeters(
-            material.widthMeters || 0,
-            material.lengthMeters || 0
-          )
+          // Create new - use exactly what user provides
+          const totalMeters = material.totalMeters ?? 0
+          const usedMeters = material.usedMeters ?? 0
+
           await prisma.material.create({
             data: {
               ...material,
               workOrderId: id,
               totalMeters,
-              remainingMeters: calculateRemainingMeters(totalMeters, material.usedMeters || 0),
+              usedMeters,
+              remainingMeters: calculateRemainingMeters(totalMeters, usedMeters),
             },
           })
         }
@@ -146,7 +168,11 @@ export async function PUT(
       },
     })
 
-    return NextResponse.json(updated)
+    return NextResponse.json({
+      ...updated,
+      machines: fromJsonString(updated!.machines),
+      finishes: fromJsonString(updated!.finishes),
+    })
   } catch (error) {
     console.error('PUT /api/work-orders/[id] error:', error)
     if (error instanceof Error && error.name === 'ZodError') {

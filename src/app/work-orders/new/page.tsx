@@ -12,8 +12,17 @@ import { Textarea } from '@/components/ui/Textarea'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, X, ArrowLeft } from 'lucide-react'
+import { Plus, X, ArrowLeft, Minus } from 'lucide-react'
 import Link from 'next/link'
+
+const machineOptions = [
+  { value: 'P20000', label: 'P20000' },
+  { value: 'MACHINE_9900', label: '9900' },
+  { value: 'MACHINE_80600', label: '80600' },
+  { value: 'SUMMA', label: 'SUMMA' },
+  { value: 'IECHO', label: 'IECHO' },
+  { value: 'OTHER', label: 'Outro' },
+]
 
 const workOrderSchema = z.object({
   workOrderNumber: z.string().min(1, 'Número da ficha é obrigatório'),
@@ -44,6 +53,12 @@ interface StockMaterial {
 interface MaterialForm {
   stockMaterialId: string
   name: string
+  format: string      // Ex: "50x70", "60x90"
+  finish: string      // Ex: "Aparado", "PVC 5mm"
+}
+
+interface MachineForm {
+  value: string
 }
 
 export default function NewWorkOrderPage() {
@@ -60,6 +75,7 @@ export default function NewWorkOrderPage() {
   })
 
   const [materials, setMaterials] = useState<MaterialForm[]>([])
+  const [machines, setMachines] = useState<MachineForm[]>([{ value: 'P20000' }])
   const [submitting, setSubmitting] = useState(false)
 
   // Stock materials state
@@ -88,6 +104,8 @@ export default function NewWorkOrderPage() {
     setMaterials([...materials, {
       stockMaterialId: stockMaterials[0].id,
       name: stockMaterials[0].name,
+      format: '',
+      finish: '',
     }])
   }
 
@@ -99,6 +117,21 @@ export default function NewWorkOrderPage() {
 
   const removeMaterial = (index: number) => {
     setMaterials(materials.filter((_, i) => i !== index))
+  }
+
+  const addMachine = () => {
+    setMachines([...machines, { value: 'P20000' }])
+  }
+
+  const updateMachine = (index: number, value: string) => {
+    const newMachines = [...machines]
+    newMachines[index] = { value }
+    setMachines(newMachines)
+  }
+
+  const removeMachine = (index: number) => {
+    if (machines.length <= 1) return
+    setMachines(machines.filter((_, i) => i !== index))
   }
 
   const onSubmit = async (data: WorkOrderForm) => {
@@ -119,6 +152,8 @@ export default function NewWorkOrderPage() {
           unit: stockMat.unit,
           costPerMeter: stockMat.costPerMeter ?? undefined,
           supplier: stockMat.supplier ?? undefined,
+          format: m.format || undefined,
+          finish: m.finish || undefined,
         }
       }).filter(Boolean)
 
@@ -127,6 +162,7 @@ export default function NewWorkOrderPage() {
         client: data.client,
         dueDate: data.dueDate,
         description: data.description,
+        machines: machines.map(m => m.value).filter(Boolean),
         materials: materialsPayload,
       }
 
@@ -175,6 +211,41 @@ export default function NewWorkOrderPage() {
           </CardContent>
         </Card>
 
+        {/* Machines */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>Máquinas</CardTitle>
+            <Button type="button" variant="outline" size="sm" onClick={addMachine}>
+              <Plus className="h-4 w-4 mr-1" /> Adicionar Máquina
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {machines.map((machine, index) => (
+                <div key={index} className="flex items-center gap-3">
+                  <span className="font-medium text-gray-600 dark:text-gray-400 w-8">#{index + 1}</span>
+                  <Select
+                    value={machine.value}
+                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => updateMachine(index, e.target.value)}
+                    options={machineOptions}
+                    className="flex-1 max-w-md"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => removeMachine(index)}
+                    className="text-red-600"
+                    disabled={machines.length <= 1}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Materials */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
@@ -197,22 +268,41 @@ export default function NewWorkOrderPage() {
               <p className="text-gray-500 dark:text-gray-400 text-center py-8">Nenhum material adicionado</p>
             ) : (
               <div className="space-y-4">
+                {/* Grid Header */}
+                <div className="grid grid-cols-[1fr_120px_160px_40px] gap-3 px-2 pb-2 border-b font-medium text-sm text-gray-600 dark:text-gray-400">
+                  <span>Material</span>
+                  <span>Formato</span>
+                  <span>Acabamento</span>
+                  <span></span>
+                </div>
+                {/* Material Rows */}
                 {materials.map((material, index) => (
-                  <div key={index} className="border rounded-lg p-4 bg-gray-50 dark:bg-gray-800 flex items-center gap-4">
-                    <span className="font-medium text-gray-600 dark:text-gray-400 w-8">#{index + 1}</span>
+                  <div key={index} className="grid grid-cols-[1fr_120px_160px_40px] gap-3 items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
                     <Select
-                      label="Material"
                       value={material.stockMaterialId}
                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) => updateMaterial(index, 'stockMaterialId', e.target.value)}
                       options={stockMaterials.map(m => ({ value: m.id, label: m.name }))}
-                      className="flex-1"
+                      className="w-full"
+                      placeholder="Selecione material"
+                    />
+                    <Input
+                      value={material.format}
+                      onChange={(e) => updateMaterial(index, 'format', e.target.value)}
+                      placeholder="Ex: 50x70"
+                      className="w-full"
+                    />
+                    <Input
+                      value={material.finish}
+                      onChange={(e) => updateMaterial(index, 'finish', e.target.value)}
+                      placeholder="Ex: Aparado, PVC 5mm"
+                      className="w-full"
                     />
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       onClick={() => removeMaterial(index)}
-                      className="text-red-600"
+                      className="text-red-600 justify-self-end"
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -228,7 +318,7 @@ export default function NewWorkOrderPage() {
           <Link href="/work-orders">
             <Button type="button" variant="outline"><ArrowLeft className="h-4 w-4 mr-2" /> Cancelar</Button>
           </Link>
-          <Button type="submit" disabled={submitting || materials.length === 0}>
+          <Button type="submit" disabled={submitting || materials.length === 0 || machines.filter(m => m.value).length === 0}>
             {submitting ? 'A criar...' : 'Criar Ordem'}
           </Button>
         </div>
